@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /// NFT Marketplace with minting, listing, and purchase functionality
-module nft::nft_marketplace {
+module nft::dian_nft_marketplace {
     use sui::url::{Self, Url};
     use std::string;
     use sui::coin;
@@ -10,7 +10,7 @@ module nft::nft_marketplace {
     use sui::balance::{Self, Balance};
 
     /// An NFT that can be minted, listed, and traded
-    public struct DevNetNFT has key, store {
+    public struct DianChainNFT has key, store {
         id: UID,
         /// Name for the token
         name: string::String,
@@ -24,7 +24,7 @@ module nft::nft_marketplace {
     public struct Listing has key {
         id: UID,
         /// The NFT being sold
-        nft_id: ID,
+        nft: DianChainNFT,
         /// Price in MIST (1 SUI = 1,000,000,000 MIST)
         price: u64,
         /// The seller's address
@@ -93,7 +93,7 @@ module nft::nft_marketplace {
         ctx: &mut TxContext
     ) {
         let sender = tx_context::sender(ctx);
-        let nft = DevNetNFT {
+        let nft = DianChainNFT {
             id: object::new(ctx),
             name: string::utf8(name),
             description: string::utf8(description),
@@ -111,21 +111,21 @@ module nft::nft_marketplace {
 
     /// Update NFT description (entry function)
     entry fun update_nft_description(
-        nft: &mut DevNetNFT,
+        nft: &mut DianChainNFT,
         new_description: vector<u8>,
     ) {
         nft.description = string::utf8(new_description)
     }
 
     /// Burn an NFT (entry function)
-    entry fun burn_nft(nft: DevNetNFT) {
-        let DevNetNFT { id, name: _, description: _, url: _ } = nft;
+    entry fun burn_nft(nft: DianChainNFT) {
+        let DianChainNFT { id, name: _, description: _, url: _ } = nft;
         object::delete(id)
     }
 
     /// List an NFT for sale (entry function)
     entry fun list_nft_for_sale(
-        nft: DevNetNFT,
+        nft: DianChainNFT,
         price: u64,
         ctx: &mut TxContext
     ) {
@@ -136,7 +136,7 @@ module nft::nft_marketplace {
         
         let listing = Listing {
             id: object::new(ctx),
-            nft_id,
+            nft,
             price,
             seller,
         };
@@ -150,8 +150,6 @@ module nft::nft_marketplace {
             price,
         });
         
-        // Transfer NFT to the listing object
-        transfer::public_transfer(nft, object::id_to_address(&listing_id));
         
         // Share the listing so anyone can purchase it
         transfer::share_object(listing);
@@ -166,7 +164,7 @@ module nft::nft_marketplace {
     ) {
         let Listing {
             id: listing_id,
-            nft_id,
+            nft,
             price,
             seller,
         } = listing;
@@ -197,6 +195,9 @@ module nft::nft_marketplace {
             coin::destroy_zero(payment);
         };
         
+        let nft_id = object::id(&nft);
+
+
         sui::event::emit(PurchaseNFTEvent {
             listing_id: object::uid_to_inner(&listing_id),
             nft_id,
@@ -204,7 +205,8 @@ module nft::nft_marketplace {
             seller,
             price,
         });
-        
+
+        transfer::public_transfer(nft, buyer);  // Transfer NFT to buyer
         object::delete(listing_id);
     }
 
@@ -218,16 +220,19 @@ module nft::nft_marketplace {
         
         let Listing {
             id: listing_id,
-            nft_id,
+            nft,
             price: _,
-            seller: _,
+            seller, //keep seller
         } = listing;
-        
+
+        let nft_id = object::id(&nft);
+
         sui::event::emit(DelistNFTEvent {
             listing_id: object::uid_to_inner(&listing_id),
             nft_id,
         });
-        
+        //T
+        transfer::public_transfer(nft, seller);
         object::delete(listing_id);
     }
 
@@ -239,8 +244,8 @@ module nft::nft_marketplace {
         description: vector<u8>,
         url: vector<u8>,
         ctx: &mut TxContext
-    ): DevNetNFT {
-        DevNetNFT {
+    ): DianChainNFT {
+        DianChainNFT {
             id: object::new(ctx),
             name: string::utf8(name),
             description: string::utf8(description),
@@ -250,21 +255,21 @@ module nft::nft_marketplace {
 
     /// Update the description of an NFT
     public fun update_description(
-        nft: &mut DevNetNFT,
+        nft: &mut DianChainNFT,
         new_description: vector<u8>,
     ) {
         nft.description = string::utf8(new_description)
     }
 
     /// Burn an NFT permanently
-    public fun burn(nft: DevNetNFT) {
-        let DevNetNFT { id, name: _, description: _, url: _ } = nft;
+    public fun burn(nft: DianChainNFT) {
+        let DianChainNFT { id, name: _, description: _, url: _ } = nft;
         object::delete(id)
     }
 
     /// List an NFT for sale at a specified price
     public fun list_nft(
-        nft: DevNetNFT,
+        nft: DianChainNFT,
         price: u64,
         ctx: &mut TxContext
     ) {
@@ -275,7 +280,7 @@ module nft::nft_marketplace {
         
         let listing = Listing {
             id: object::new(ctx),
-            nft_id,
+            nft,
             price,
             seller,
         };
@@ -289,9 +294,10 @@ module nft::nft_marketplace {
             price,
         });
         
-        transfer::public_transfer(nft, object::id_to_address(&listing_id));
         transfer::share_object(listing);
     }
+
+    
 
     /// Purchase a listed NFT - returns excess payment if any
     public fun purchase_nft(
@@ -302,10 +308,11 @@ module nft::nft_marketplace {
     ): Option<coin::Coin<SUI>> {
         let Listing {
             id: listing_id,
-            nft_id,
+            nft,
             price,
             seller,
         } = listing;
+        let nft_id = object::id(&nft);
         
         let payment_value = coin::value(&payment);
         assert!(payment_value >= price, EInsufficientPayment);
@@ -328,7 +335,8 @@ module nft::nft_marketplace {
             seller,
             price,
         });
-        
+        transfer::public_transfer(nft, buyer);
+
         object::delete(listing_id);
         
         if (coin::value(&payment) > 0) {
@@ -349,15 +357,18 @@ module nft::nft_marketplace {
         
         let Listing {
             id: listing_id,
-            nft_id,
+            nft,
             price: _,
-            seller: _,
+            seller,
         } = listing;
+        
+        let nft_id = object::id(&nft);
         
         sui::event::emit(DelistNFTEvent {
             listing_id: object::uid_to_inner(&listing_id),
             nft_id,
         });
+        transfer::public_transfer(nft, seller);
         
         object::delete(listing_id);
     }
@@ -365,22 +376,22 @@ module nft::nft_marketplace {
     // ===== Getter Functions (View Functions) =====
 
     /// Get the NFT's name
-    public fun name(nft: &DevNetNFT): &string::String {
+    public fun name(nft: &DianChainNFT): &string::String {
         &nft.name
     }
 
     /// Get the NFT's description
-    public fun description(nft: &DevNetNFT): &string::String {
+    public fun description(nft: &DianChainNFT): &string::String {
         &nft.description
     }
 
     /// Get the NFT's URL
-    public fun url(nft: &DevNetNFT): &Url {
+    public fun url(nft: &DianChainNFT): &Url {
         &nft.url
     }
 
     /// Get the NFT's ID
-    public fun nft_id(nft: &DevNetNFT): ID {
+    public fun nft_id(nft: &DianChainNFT): ID {
         object::id(nft)
     }
 
@@ -396,7 +407,7 @@ module nft::nft_marketplace {
 
     /// Get listing NFT ID
     public fun listing_nft_id(listing: &Listing): ID {
-        listing.nft_id
+        object::id(&listing.nft)
     }
 
     /// Get listing ID
@@ -425,7 +436,7 @@ module nft::nft_marketplace {
 
 #[test_only]
 module nft::nft_marketplace_tests {
-    use nft::nft_marketplace::{Self, DevNetNFT};
+    use nft::nft_marketplace::{Self, DianChainNFT};
     use sui::test_scenario as ts;
     use std::string;
 
@@ -450,14 +461,14 @@ module nft::nft_marketplace_tests {
         // Transfer NFT
         ts::next_tx(&mut scenario, addr1);
         {
-            let nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let nft = ts::take_from_sender<DianChainNFT>(&scenario);
             transfer::public_transfer(nft, addr2);
         };
         
         // Verify ownership
         ts::next_tx(&mut scenario, addr2);
         {
-            let nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let nft = ts::take_from_sender<DianChainNFT>(&scenario);
             assert!(string::as_bytes(nft_marketplace::name(&nft)) == b"Test NFT", 0);
             ts::return_to_sender(&scenario, nft);
         };
@@ -483,7 +494,7 @@ module nft::nft_marketplace_tests {
         // Verify NFT was transferred
         ts::next_tx(&mut scenario, addr1);
         {
-            let nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let nft = ts::take_from_sender<DianChainNFT>(&scenario);
             assert!(string::as_bytes(nft_marketplace::name(&nft)) == b"Test NFT", 0);
             ts::return_to_sender(&scenario, nft);
         };
@@ -510,7 +521,7 @@ module nft::nft_marketplace_tests {
         // Update description
         ts::next_tx(&mut scenario, addr1);
         {
-            let mut nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let mut nft = ts::take_from_sender<DianChainNFT>(&scenario);
             nft_marketplace::update_description(&mut nft, b"Updated description");
             assert!(string::as_bytes(nft_marketplace::description(&nft)) == b"Updated description", 0);
             ts::return_to_sender(&scenario, nft);
@@ -538,7 +549,7 @@ module nft::nft_marketplace_tests {
         // Burn NFT
         ts::next_tx(&mut scenario, addr1);
         {
-            let nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let nft = ts::take_from_sender<DianChainNFT>(&scenario);
             nft_marketplace::burn(nft);
         };
         
@@ -564,7 +575,7 @@ module nft::nft_marketplace_tests {
         // Test getter functions
         ts::next_tx(&mut scenario, addr1);
         {
-            let nft = ts::take_from_sender<DevNetNFT>(&scenario);
+            let nft = ts::take_from_sender<DianChainNFT>(&scenario);
             
             // Test all getters
             assert!(string::as_bytes(nft_marketplace::name(&nft)) == b"Test NFT", 0);
